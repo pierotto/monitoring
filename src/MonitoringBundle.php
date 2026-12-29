@@ -35,6 +35,7 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 /**
  * @phpstan-type MonitoringConfig array{
+ *     application: string|null,
  *     cache_pool: string,
  *     http: array<string, array{url: string, expected_status: int, timeout: float, slow_after: float}>,
  *     database: array<string, array{slow_after: float}>,
@@ -58,6 +59,11 @@ final class MonitoringBundle extends AbstractBundle
     {
         $definition->rootNode()
             ->children()
+                ->stringNode('application')
+                    ->info('Tells apart applications that report to the same Sentry project. Null or an empty text when there is only one.')
+                    ->example('%env(APP_NAME)%')
+                    ->defaultNull()
+                ->end()
                 ->scalarNode('cache_pool')
                     ->info('Service id of a cache pool that lasts between two runs of the command, so neither APCu nor an array.')
                     ->defaultValue('cache.app')
@@ -149,7 +155,7 @@ final class MonitoringBundle extends AbstractBundle
             ->set(self::HTTP_CLIENT, HttpClientInterface::class)->factory([HttpClient::class, 'create'])
             ->set(SecretMasker::class)->args([service(RequestDataMasker::class)])
             ->alias(SecretMaskerInterface::class, SecretMasker::class)
-            ->set(SentryFailureReporter::class)->args([service(HubInterface::class)->nullOnInvalid()])
+            ->set(SentryFailureReporter::class)->args([service(HubInterface::class)->nullOnInvalid(), $config['application']])
             ->alias(FailureReporterInterface::class, SentryFailureReporter::class)
             ->set(RunChecksUseCase::class)->args([
                 tagged_locator(self::CHECK_TAG, self::NAME_ATTRIBUTE),

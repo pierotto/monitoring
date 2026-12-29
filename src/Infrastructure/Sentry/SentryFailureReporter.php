@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Pierotto\Monitoring\Infrastructure\Sentry;
 
 use Pierotto\Monitoring\Domain\Report\FailureReporterInterface;
+use Pierotto\SymfonyCore\Domain\Utils\Strings;
 use Sentry\Event;
 use Sentry\Severity;
 use Sentry\State\HubInterface;
@@ -14,9 +15,11 @@ final readonly class SentryFailureReporter implements FailureReporterInterface
 {
     /**
      * @param HubInterface|null $hub null when the application does not register SentryBundle in this environment
+     * @param string|null $application null or a blank text when it has the Sentry project for itself
      */
     public function __construct(
         private ?HubInterface $hub,
+        private ?string $application,
     ) {
     }
 
@@ -28,11 +31,15 @@ final readonly class SentryFailureReporter implements FailureReporterInterface
             return false;
         }
 
+        $application = Strings::trimToNull($this->application);
         $event = Event::createEvent();
         $event->setLevel(Severity::error());
-        $event->setMessage(\sprintf('%s: %s', $checkName, $reason));
-        $event->setFingerprint(['monitoring', $checkName]);
+        $event->setMessage(\sprintf('%s%s: %s', null === $application ? '' : \sprintf('[%s] ', $application), $checkName, $reason));
+        $event->setFingerprint(null === $application ? ['monitoring', $checkName] : ['monitoring', $application, $checkName]);
         $event->setTag('monitoring.check', $checkName);
+        if (null !== $application) {
+            $event->setTag('monitoring.application', $application);
+        }
 
         try {
             return null !== $hub->withScope(static function (Scope $scope) use ($hub, $event) {

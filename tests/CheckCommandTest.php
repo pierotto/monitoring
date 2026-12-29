@@ -46,7 +46,7 @@ final class CheckCommandTest extends TestCase
         while (\get_error_handler() !== $this->errorHandler) {
             \restore_error_handler();
         }
-        unset($_ENV['PAGE_URL'], $_ENV['PAGE_TIMEOUT']);
+        unset($_ENV['PAGE_URL'], $_ENV['PAGE_TIMEOUT'], $_ENV['SHOP_NAME']);
     }
 
     public function testPassingChecks(): void
@@ -82,6 +82,37 @@ final class CheckCommandTest extends TestCase
             self::assertStringNotContainsString($secret, $tester->getDisplay());
             self::assertStringNotContainsString($secret, \serialize($this->events()));
         }
+    }
+
+    /**
+     * @return iterable<string, array{string, list<string>, non-empty-string, string|null}>
+     */
+    public static function applications(): iterable
+    {
+        yield 'one application' => ['first', ['monitoring', 'first', 'failing'], '[first] failing: The', 'first'];
+        yield 'another one' => ['second', ['monitoring', 'second', 'failing'], '[second] failing: The', 'second'];
+        yield 'empty' => ['', ['monitoring', 'failing'], 'failing: The', null];
+        yield 'blank' => [' ', ['monitoring', 'failing'], 'failing: The', null];
+    }
+
+    /**
+     * @param list<string> $fingerprint
+     * @param non-empty-string $title
+     */
+    #[DataProvider('applications')]
+    public function testApplicationFromTheEnvironmentTellsTheIssuesApart(string $application, array $fingerprint, string $title, ?string $tag): void
+    {
+        $_ENV['SHOP_NAME'] = $application;
+
+        $tester = $this->runCommand(new TestKernel(['application' => '%env(SHOP_NAME)%'], [FailingCheck::class]));
+
+        self::assertCount(1, $this->events());
+        $event = $this->events()[0];
+        self::assertSame($fingerprint, $event->getFingerprint());
+        self::assertStringStartsWith($title, (string) $event->getMessage());
+        self::assertSame($tag, $event->getTags()['monitoring.application'] ?? null);
+        self::assertSame('failing', $event->getTags()['monitoring.check'] ?? null);
+        self::assertStringContainsString("\nFAILED failing: The", $tester->getDisplay());
     }
 
     public function testValuesFromTheEnvironment(): void
