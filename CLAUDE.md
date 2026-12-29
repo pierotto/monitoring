@@ -7,7 +7,7 @@ Public Symfony bundle with health checks reported to Sentry. Behaviour is descri
 - The repository is public. Never mention the projects that use the package, their clients or their problems, in code, tests, commits, issues or PRs.
 - Names of checks are fingerprints in Sentry. Changing how they are built starts new issues in every application, so it is a major version.
 - No check may stop the others, not even by its constructor. That is why `RunChecksUseCase` takes them from a locator.
-- Reasons leave the package only through `SecretMaskerInterface`. `RequestDataMasker` of symfony-core decides which names are secret, do not list them again. Never send an exception itself to Sentry, it carries messages and arguments nobody masked.
+- Reasons leave the package only through `SecretMaskerInterface`. `RequestDataMasker` of symfony-core decides which names are secret, `SecretMasker` adds only the endings that are written together. Never send an exception itself to Sentry, it carries messages and arguments nobody masked.
 - State between runs goes through `ProblemHistory`. When it cannot be kept, the problem is a failure at once.
 - `symfony/messenger` is optional, only `MessageCounter` uses it. A test that needs it has `#[Group('messenger')]`, CI runs the others without the package.
 - `resources/monitoring.sh` never prints the address of the monitor or passes it as an argument.

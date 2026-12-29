@@ -22,7 +22,7 @@ final class QueueCheckTest extends HistoryTestCase
     {
         self::assertNull(new FailureTransportCheck('failed', $this->counter(0))->check()->failureReason);
         self::assertSame(
-            'Failed messages in the transport "async": 2',
+            '2 failed messages in the transport "async"',
             new FailureTransportCheck('failed', $this->counter(2))->check()->failureReason,
         );
     }
@@ -34,7 +34,7 @@ final class QueueCheckTest extends HistoryTestCase
         self::assertNull($this->checkLength(500)->failureReason);
         $this->mockClock->sleep(1);
         self::assertSame(
-            'Messages in the transport "async": 12, the limit is 10, exceeded for 10 minutes.',
+            '12 messages in the transport "async", the limit is 10, exceeded for 10 minutes.',
             $this->checkLength(12)->failureReason,
         );
     }

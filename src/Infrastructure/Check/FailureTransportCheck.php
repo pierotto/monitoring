@@ -26,6 +26,6 @@ final readonly class FailureTransportCheck implements CheckInterface
 
         return 0 === $count
             ? CheckResult::ok()
-            : CheckResult::failed(\sprintf('Failed messages in the transport "%s": %d', $this->messageCounter->transportName, $count));
+            : CheckResult::failed(\sprintf('%d failed messages in the transport "%s"', $count, $this->messageCounter->transportName));
     }
 }

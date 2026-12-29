@@ -35,7 +35,7 @@ final readonly class QueueLengthCheck implements CheckInterface
             return CheckResult::ok();
         }
 
-        $reason = \sprintf('Messages in the transport "%s": %d, the limit is %d', $this->messageCounter->transportName, $count, $this->maxMessages);
+        $reason = \sprintf('%d messages in the transport "%s", the limit is %d', $count, $this->messageCounter->transportName, $this->maxMessages);
         $ongoingProblem = $this->problemHistory->record($this->name);
         if (null === $ongoingProblem) {
             return CheckResult::failed($reason . '. The cache does not work, so it is not known for how long.');

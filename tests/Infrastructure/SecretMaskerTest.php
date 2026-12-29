@@ -29,6 +29,7 @@ final class SecretMaskerTest extends TestCase
         yield 'looks like an answer of MySQL' => ['password=no-s3cret'];
         yield 'delimiters in a password' => ['password=a)b,c&d;s3cret'];
         yield 'name inside another value' => ['dsn=mysql:host=db;password=s3cret'];
+        yield 'name written together' => ['dbpass=s3cret'];
         yield 'less usual name' => ['private_key=s3cret'];
         yield 'environment variable' => ['APP_API_KEY=s3cret'];
     }

@@ -29,6 +29,12 @@ final readonly class SecretMasker implements SecretMaskerInterface
     private const string VALUE = '~\G(?!(?:YES|NO)\)|\[hidden\])'
         . '(?:"(?:[^"\\\\]|\\\\.)*+"|\'(?:[^\'\\\\]|\\\\.)*+\'|(?:(?:Basic|Bearer|Digest|Token)\s++)?\S++)~is';
 
+    /**
+     * RequestDataMasker compares whole words, because `author` is not `auth`. In a message of a library these
+     * endings are written together: `dbpass`, `authtoken`.
+     */
+    private const string SECRET_ENDING = '~(?:pass|pwd|secret|token)$~Di';
+
     public function __construct(
         private RequestDataMasker $requestDataMasker,
     ) {
@@ -78,6 +84,7 @@ final readonly class SecretMasker implements SecretMaskerInterface
 
     private function isSecret(string $name): bool
     {
-        return RequestDataMasker::HIDDEN === $this->requestDataMasker->mask('any value', $name);
+        return 1 === \preg_match(self::SECRET_ENDING, $name)
+            || RequestDataMasker::HIDDEN === $this->requestDataMasker->mask('any value', $name);
     }
 }

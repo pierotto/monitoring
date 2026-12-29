@@ -45,7 +45,7 @@ final readonly class RunChecksUseCase
                     ? CheckResult::failed('Another check has the same name, Sentry could not tell their failures apart.')
                     : $check->check();
             } catch (\Throwable $e) {
-                $result = CheckResult::failed(\sprintf('%s: %s (%s:%d)', $e::class, $e->getMessage(), \basename($e->getFile()), $e->getLine()));
+                $result = CheckResult::failed(\sprintf('%s (%s, %s:%d)', $e->getMessage(), $e::class, \basename($e->getFile()), $e->getLine()));
             }
 
             $usedNames[$name] = true;

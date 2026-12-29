@@ -77,6 +77,7 @@ final class CheckCommandTest extends TestCase
             'failing: The average is 12 s, the limit is 10 s.',
             \implode("\n", \array_map(static fn (Event $event): string => (string) $event->getMessage(), $this->events())),
         );
+        self::assertStringContainsString('No configuration (RuntimeException, UncreatableCheck.php:', $tester->getDisplay());
         foreach (['amqp-secret', 'db-secret'] as $secret) {
             self::assertStringNotContainsString($secret, $tester->getDisplay());
             self::assertStringNotContainsString($secret, \serialize($this->events()));

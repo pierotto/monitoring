@@ -66,7 +66,7 @@ Configure only what the application has. Values may come from environment variab
 bin/console monitoring:check
 ```
 
-It ends with `0` when all checks pass, otherwise with `1`, whether Sentry works or not. It also fails when there is nothing to check. It prints the name of a check before it starts, so the last one is the one that hangs. With `--quiet` it prints only failures.
+It ends with `0` when all checks pass, otherwise with `1`, whether Sentry works or not. It also fails when there is nothing to check. It prints the name of a check before it starts, your own by its class, so the output of a killed command ends with the check that was running. With `--quiet` it prints only failures.
 
 An exception in one check is its failure and the others still run. Each check has one issue in Sentry, grouped by its name such as `http.homepage`. **A renamed check starts a new issue**, and so two applications in one Sentry project need different names. A check whose dependency cannot be created is reported under its class.
 

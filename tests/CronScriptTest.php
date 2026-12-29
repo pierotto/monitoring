@@ -87,6 +87,17 @@ final class CronScriptTest extends TestCase
         self::assertSame('url = "' . self::MONITOR_URL . "?status=error\"\n", $this->log('curl-config'));
     }
 
+    public function testOutputIsNotLostWithoutATemporaryFile(): void
+    {
+        $this->applications(['first' => 'echo "No space left on device"; exit 255']);
+
+        $process = $this->runScript(['TMPDIR' => '/nowhere']);
+
+        self::assertSame(1, $process->getExitCode());
+        self::assertStringContainsString('No space left on device', $process->getOutput());
+        self::assertStringContainsString('status=error', $this->log('curl-config'));
+    }
+
     public function testMissingApplicationIsAFailure(): void
     {
         $this->applications(['second' => 'exit 0']);
