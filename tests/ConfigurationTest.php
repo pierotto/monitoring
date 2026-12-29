@@ -22,7 +22,7 @@ final class ConfigurationTest extends TestCase
         self::assertIsArray($config);
         self::assertIsArray($config['monitoring']);
 
-        $checks = $this->load($config['monitoring'])->findTaggedServiceIds('monitoring.check');
+        $container = $this->load($config['monitoring']);
 
         self::assertSame([
             'monitoring.check.http.homepage',
@@ -30,7 +30,17 @@ final class ConfigurationTest extends TestCase
             'monitoring.check.database.default',
             'monitoring.check.failure_transport.failed',
             'monitoring.check.queue.async',
-        ], \array_keys($checks));
+        ], \array_keys($container->findTaggedServiceIds('monitoring.check')));
+
+        $expectedArguments = [
+            'http.api' => ['$name' => 'http.api', '$url' => 'https://api.example.com/orders', '$expectedStatus' => 401, '$timeout' => 5.0, '$slowAfter' => 1.5],
+            'database.default' => ['$name' => 'database.default', '$slowAfter' => 1.0],
+            'queue.async' => ['$name' => 'queue.async', '$maxMessages' => 100, '$forMinutes' => 15],
+        ];
+        foreach ($expectedArguments as $name => $expected) {
+            $arguments = $container->getDefinition('monitoring.check.' . $name)->getArguments();
+            self::assertEquals($expected, \array_intersect_key($arguments, $expected));
+        }
     }
 
     /**

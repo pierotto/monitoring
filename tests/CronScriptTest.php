@@ -50,13 +50,13 @@ final class CronScriptTest extends TestCase
 
     public function testSuccessIsReportedOnceAndNothingIsPrinted(): void
     {
-        $this->applications(['first' => 'exit 0', 'second app' => 'exit 0']);
+        $this->applications(['first' => 'echo "passing ... OK"; exit 0', 'second app' => 'exit 0']);
 
         $process = $this->runScript();
 
         self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
         self::assertSame('', $process->getOutput() . $process->getErrorOutput());
-        self::assertSame("first bin/console monitoring:check --no-interaction --quiet\nsecond app bin/console monitoring:check --no-interaction --quiet\n", $this->log('php'));
+        self::assertSame("first bin/console monitoring:check --no-interaction\nsecond app bin/console monitoring:check --no-interaction\n", $this->log('php'));
         self::assertSame('url = "' . self::MONITOR_URL . "?status=ok\"\n", $this->log('curl-config'));
         self::assertStringNotContainsString('public-key', $this->log('curl-arguments'));
         self::assertStringContainsString('--max-time', $this->log('curl-arguments'));
@@ -69,7 +69,9 @@ final class CronScriptTest extends TestCase
     {
         yield 'failed check' => ['echo "FAILED http.homepage"; exit 1', 'FAILED http.homepage'];
         yield 'console that does not start' => ['exit 255', 'ended with the code 255'];
-        yield 'application that hangs' => ['sleep 30', 'did not finish in 1 s'];
+        yield 'application that hangs' => ['printf "database.default ... "; sleep 30', "database.default ... \n"];
+        yield 'time limit' => ['sleep 30', 'did not finish in 1 s'];
+        yield 'killed process' => ['kill -9 $$', 'were killed'];
     }
 
     #[DataProvider('failures')]

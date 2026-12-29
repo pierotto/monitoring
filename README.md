@@ -55,7 +55,7 @@ Configure only what the application has. Values may come from environment variab
 | `queues.transports.*` | A failure is more than `max_messages` in every run for `for_minutes`. | |
 | `cache_pool` | Cache pool that remembers slow responses and long queues between runs. | `cache.app` |
 
-- **The cache pool must last between two runs of the command**, so not APCu or an array. Clearing it only starts the counting again. When it does not work, a slow response or a long queue is a failure at once.
+- **The cache pool must last between two runs of the command**, so not APCu or an array, and the runs must be less than a day apart. Clearing it only starts the counting again. When it does not work, a slow response or a long queue is a failure at once.
 - A transport has to implement `MessageCountAwareInterface`, as those for AMQP, Doctrine and Redis do. Any other one is a failure.
 - Doctrine transports count only messages that can be processed now, not the delayed ones.
 - How long to wait for a database or a queue that does not answer is set in their own connection, for example `connect_timeout` in the DSN of AMQP.
@@ -66,11 +66,11 @@ Configure only what the application has. Values may come from environment variab
 bin/console monitoring:check
 ```
 
-It ends with `0` when all checks pass, otherwise with `1`, whether Sentry works or not. It also fails when there is nothing to check. With `--quiet` it prints only failures.
+It ends with `0` when all checks pass, otherwise with `1`, whether Sentry works or not. It also fails when there is nothing to check. It prints the name of a check before it starts, so the last one is the one that hangs. With `--quiet` it prints only failures.
 
-An exception in one check is its failure and the others still run. Each check has one issue in Sentry, grouped by its name such as `http.homepage`. **A renamed check starts a new issue**, and so two applications in one Sentry project need different names.
+An exception in one check is its failure and the others still run. Each check has one issue in Sentry, grouped by its name such as `http.homepage`. **A renamed check starts a new issue**, and so two applications in one Sentry project need different names. A check whose dependency cannot be created is reported under its class.
 
-Passwords and tokens in URLs, DSNs and `name=value` pairs are hidden before a failure is printed or sent.
+Passwords and tokens in URLs, DSNs and `name=value` pairs are hidden before a failure is printed or sent. Names are recognized by `RequestDataMasker` of symfony-core, `symfony_core.sentry.hidden_fields` adds yours.
 
 ## Your own check
 
@@ -145,4 +145,4 @@ The name must be unique in the application. Do not put personal data in the reas
 
 The time limit has to be longer than all timeouts of one application together. A failure is sent to Sentry right after its check, so a check that hangs does not lose the previous ones.
 
-The script prints only problems. It reports `error` when any application fails, does not finish in time or does not start. A run that would overlap with the previous one is skipped without a report.
+The script prints only problems, with the whole output of the application that has them. It reports `error` when any application fails, does not finish in time or does not start. A run that would overlap with the previous one is skipped without a report.

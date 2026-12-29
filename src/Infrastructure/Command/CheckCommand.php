@@ -24,23 +24,25 @@ final class CheckCommand extends Command
     }
 
     /**
-     * Failures are printed with --quiet too, cron needs only them.
+     * Failures are printed with --quiet too.
      */
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $total = $failed = $unreported = 0;
-        foreach ($this->runChecksUseCase->execute() as $outcome) {
+        // When the process is killed, the last name is the check that hangs.
+        $onStart = static fn (string $name) => $output->write(OutputFormatter::escape($name) . ' ... ');
+        foreach ($this->runChecksUseCase->execute($onStart) as $outcome) {
             ++$total;
-            $name = OutputFormatter::escape($outcome->checkName);
             if (null === $outcome->failureReason) {
-                $output->writeln(\sprintf('<info>OK</info>     %s', $name));
+                $output->writeln('<info>OK</info>');
 
                 continue;
             }
 
             ++$failed;
             $unreported += $outcome->isReported ? 0 : 1;
-            $output->writeln(\sprintf('<error>FAILED</error> %s: %s', $name, OutputFormatter::escape($outcome->failureReason)), OutputInterface::VERBOSITY_QUIET);
+            $output->writeln('');
+            $output->writeln(\sprintf('<error>FAILED</error> %s: %s', OutputFormatter::escape($outcome->checkName), OutputFormatter::escape($outcome->failureReason)), OutputInterface::VERBOSITY_QUIET);
         }
 
         if (0 === $total) {

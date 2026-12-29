@@ -9,6 +9,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Pierotto\Monitoring\Tests\Double\FailingCheck;
 use Pierotto\Monitoring\Tests\Double\PassingCheck;
+use Pierotto\Monitoring\Tests\Double\PreviousFailureIsSentCheck;
 use Pierotto\Monitoring\Tests\Double\RecordingTransport;
 use Pierotto\Monitoring\Tests\Double\SameNameCheck;
 use Pierotto\Monitoring\Tests\Double\ThrowingBeforeSend;
@@ -54,7 +55,7 @@ final class CheckCommandTest extends TestCase
 
         self::assertSame(0, $tester->getStatusCode(), $tester->getDisplay());
         self::assertStringContainsString('database.default', $tester->getDisplay());
-        self::assertStringContainsString('passing', $tester->getDisplay());
+        self::assertStringContainsString('PassingCheck ... OK', $tester->getDisplay());
         self::assertSame([], $this->events());
     }
 
@@ -66,7 +67,7 @@ final class CheckCommandTest extends TestCase
         ));
 
         self::assertSame(1, $tester->getStatusCode());
-        self::assertStringContainsString('passing', $tester->getDisplay());
+        self::assertStringContainsString('PassingCheck ... OK', $tester->getDisplay());
         self::assertEqualsCanonicalizing(
             [['monitoring', 'database.broken'], ['monitoring', UncreatableCheck::class], ['monitoring', 'throwing'], ['monitoring', 'failing']],
             \array_map(static fn (Event $event): array => $event->getFingerprint(), $this->events()),
@@ -96,6 +97,20 @@ final class CheckCommandTest extends TestCase
         self::assertStringNotContainsString('page-secret', $display);
     }
 
+    public function testFailureIsSentBeforeTheNextCheckStarts(): void
+    {
+        $this->runCommand(new TestKernel([], [FailingCheck::class, PreviousFailureIsSentCheck::class]));
+
+        self::assertCount(1, $this->events());
+    }
+
+    public function testNameIsPrintedBeforeTheCheckStarts(): void
+    {
+        $display = $this->runCommand(new TestKernel([], [PassingCheck::class]))->getDisplay();
+
+        self::assertSame(PassingCheck::class . " ... OK\n", $display);
+    }
+
     public function testNameUsedTwiceIsAFailure(): void
     {
         $tester = $this->runCommand(new TestKernel([], [PassingCheck::class, SameNameCheck::class]));
@@ -114,7 +129,7 @@ final class CheckCommandTest extends TestCase
         $tester = $this->runCommand(new TestKernel([], [FailingCheck::class, PassingCheck::class]), OutputInterface::VERBOSITY_QUIET);
 
         self::assertStringContainsString('failing', $tester->getDisplay());
-        self::assertStringNotContainsString('passing', $tester->getDisplay());
+        self::assertStringNotContainsString('PassingCheck', $tester->getDisplay());
     }
 
     /**
@@ -165,7 +180,7 @@ final class CheckCommandTest extends TestCase
 
         self::assertSame(1, $tester->getStatusCode());
         self::assertStringContainsString('The transport "failed" cannot be checked', $tester->getDisplay());
-        self::assertStringContainsString('passing', $tester->getDisplay());
+        self::assertStringContainsString('PassingCheck ... OK', $tester->getDisplay());
     }
 
     public function testUnknownTransportDoesNotCompile(): void

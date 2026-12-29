@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Pierotto\Monitoring;
 
-use Pierotto\Monitoring\Application\Masker\SecretMasker;
 use Pierotto\Monitoring\Application\UseCase\RunChecksUseCase;
 use Pierotto\Monitoring\Domain\Check\CheckInterface;
 use Pierotto\Monitoring\Domain\Report\FailureReporterInterface;
+use Pierotto\Monitoring\Domain\Report\SecretMaskerInterface;
 use Pierotto\Monitoring\Infrastructure\Check\DatabaseCheck;
 use Pierotto\Monitoring\Infrastructure\Check\FailureTransportCheck;
 use Pierotto\Monitoring\Infrastructure\Check\HttpCheck;
@@ -16,6 +16,7 @@ use Pierotto\Monitoring\Infrastructure\Check\QueueLengthCheck;
 use Pierotto\Monitoring\Infrastructure\Check\ResponseTimeLimit;
 use Pierotto\Monitoring\Infrastructure\Command\CheckCommand;
 use Pierotto\Monitoring\Infrastructure\History\ProblemHistory;
+use Pierotto\Monitoring\Infrastructure\Sentry\SecretMasker;
 use Pierotto\Monitoring\Infrastructure\Sentry\SentryFailureReporter;
 use Pierotto\SymfonyCore\Domain\Clock\ClockInterface;
 use Pierotto\SymfonyCore\Infrastructure\Sentry\RequestDataMasker;
@@ -147,11 +148,12 @@ final class MonitoringBundle extends AbstractBundle
             // Not the client of the application, which may retry or answer from a cache.
             ->set(self::HTTP_CLIENT, HttpClientInterface::class)->factory([HttpClient::class, 'create'])
             ->set(SecretMasker::class)->args([service(RequestDataMasker::class)])
+            ->alias(SecretMaskerInterface::class, SecretMasker::class)
             ->set(SentryFailureReporter::class)->args([service(HubInterface::class)->nullOnInvalid()])
             ->alias(FailureReporterInterface::class, SentryFailureReporter::class)
             ->set(RunChecksUseCase::class)->args([
                 tagged_locator(self::CHECK_TAG, self::NAME_ATTRIBUTE),
-                service(SecretMasker::class),
+                service(SecretMaskerInterface::class),
                 service(FailureReporterInterface::class),
             ])
             ->set(CheckCommand::class)->args([service(RunChecksUseCase::class)])->tag('console.command');
@@ -166,49 +168,49 @@ final class MonitoringBundle extends AbstractBundle
     {
         foreach ($config['http'] as $key => $page) {
             $this->registerCheck($container, HttpCheck::class, 'http.' . $key, [
-                $page['url'],
-                $page['expected_status'],
-                $page['timeout'],
-                $page['slow_after'],
-                service(self::HTTP_CLIENT),
-                service(ResponseTimeLimit::class),
+                '$url' => $page['url'],
+                '$expectedStatus' => $page['expected_status'],
+                '$timeout' => $page['timeout'],
+                '$slowAfter' => $page['slow_after'],
+                '$httpClient' => service(self::HTTP_CLIENT),
+                '$responseTimeLimit' => service(ResponseTimeLimit::class),
             ]);
         }
 
         foreach ($config['database'] as $connection => $database) {
             $this->registerCheck($container, DatabaseCheck::class, 'database.' . $connection, [
-                $database['slow_after'],
-                service(\sprintf('doctrine.dbal.%s_connection', $connection)),
-                service(ResponseTimeLimit::class),
+                '$slowAfter' => $database['slow_after'],
+                '$connection' => service(\sprintf('doctrine.dbal.%s_connection', $connection)),
+                '$responseTimeLimit' => service(ResponseTimeLimit::class),
             ]);
         }
 
         foreach ($config['queues']['failure_transports'] as $transport) {
             $this->registerCheck($container, FailureTransportCheck::class, 'failure_transport.' . $transport, [
-                $this->messageCounter($transport),
+                '$messageCounter' => $this->messageCounter($transport),
             ]);
         }
 
         foreach ($config['queues']['transports'] as $transport => $limit) {
             $this->registerCheck($container, QueueLengthCheck::class, 'queue.' . $transport, [
-                $limit['max_messages'],
-                $limit['for_minutes'],
-                $this->messageCounter($transport),
-                service(ProblemHistory::class),
-                service(ClockInterface::class),
+                '$maxMessages' => $limit['max_messages'],
+                '$forMinutes' => $limit['for_minutes'],
+                '$messageCounter' => $this->messageCounter($transport),
+                '$problemHistory' => service(ProblemHistory::class),
+                '$clock' => service(ClockInterface::class),
             ]);
         }
     }
 
     /**
      * @param class-string<CheckInterface> $class
-     * @param list<mixed> $arguments
+     * @param array<string, mixed> $arguments
      */
     private function registerCheck(ContainerConfigurator $container, string $class, string $name, array $arguments): void
     {
         $container->services()
             ->set(self::CHECK_TAG . '.' . $name, $class)
-            ->args([$name, ...$arguments])
+            ->args(['$name' => $name, ...$arguments])
             ->tag(self::CHECK_TAG, [self::NAME_ATTRIBUTE => $name]);
     }
 

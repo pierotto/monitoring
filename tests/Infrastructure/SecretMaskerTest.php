@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace Pierotto\Monitoring\Tests\Application;
+namespace Pierotto\Monitoring\Tests\Infrastructure;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Pierotto\Monitoring\Application\Masker\SecretMasker;
+use Pierotto\Monitoring\Infrastructure\Sentry\SecretMasker;
 use Pierotto\SymfonyCore\Infrastructure\Sentry\RequestDataMasker;
 
 final class SecretMaskerTest extends TestCase
@@ -24,6 +24,12 @@ final class SecretMaskerTest extends TestCase
         yield 'DSN of PDO' => ['mysql:host=db.example.com;user=app;password=s3cret;port=3306'];
         yield 'JSON' => ['{"login": "app", "password": "s3cret with \'spaces\'"}'];
         yield 'header' => ['Authorization: Bearer s3cret'];
+        yield 'other scheme' => ['Authorization: Token s3cret'];
+        yield 'escaped quote' => ['{"password": "a\\"s3cret", "page": 1}'];
+        yield 'looks like an answer of MySQL' => ['password=no-s3cret'];
+        yield 'delimiters in a password' => ['password=a)b,c&d;s3cret'];
+        yield 'name inside another value' => ['dsn=mysql:host=db;password=s3cret'];
+        yield 'less usual name' => ['private_key=s3cret'];
         yield 'environment variable' => ['APP_API_KEY=s3cret'];
     }
 
@@ -43,6 +49,7 @@ final class SecretMaskerTest extends TestCase
     {
         yield 'plain text' => ['The average is 12 s, the limit is 10 s.'];
         yield 'MySQL' => ["SQLSTATE[HY000] [1045] Access denied for user 'app'@'localhost' (using password: YES)"];
+        yield 'names that are not secret' => ['page=1, author: "me", at 12:30'];
         yield 'URL' => ['Status 500 instead of 200 from https://www.example.com:8443/path?page=1'];
     }
 
@@ -56,6 +63,16 @@ final class SecretMaskerTest extends TestCase
     {
         self::assertSame('a?b', $this->mask("a\xFFb"));
         self::assertLessThanOrEqual(1000, \mb_strlen($this->mask(\str_repeat('https://example.com ', 50_000))));
+    }
+
+    public function testFieldHiddenByTheApplication(): void
+    {
+        self::assertSame('ticket=[hidden]', new SecretMasker(new RequestDataMasker(['ticket']))->mask('ticket=abc'));
+    }
+
+    public function testParameterHiddenInAUrlKeepsTheRest(): void
+    {
+        self::assertSame('https://www.example.com/?token=[hidden]&page=1', $this->mask('https://www.example.com/?token=abc&page=1'));
     }
 
     private function mask(string $text): string

@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace Pierotto\Monitoring\Application\UseCase;
 
 use Pierotto\Monitoring\Application\Dto\CheckOutcome;
-use Pierotto\Monitoring\Application\Masker\SecretMasker;
 use Pierotto\Monitoring\Domain\Check\CheckInterface;
 use Pierotto\Monitoring\Domain\Check\CheckResult;
 use Pierotto\Monitoring\Domain\Report\FailureReporterInterface;
+use Pierotto\Monitoring\Domain\Report\SecretMaskerInterface;
 use Symfony\Contracts\Service\ServiceProviderInterface;
 
 final readonly class RunChecksUseCase
@@ -19,7 +19,7 @@ final readonly class RunChecksUseCase
      */
     public function __construct(
         private ServiceProviderInterface $serviceProvider,
-        private SecretMasker $secretMasker,
+        private SecretMaskerInterface $secretMasker,
         private FailureReporterInterface $failureReporter,
     ) {
     }
@@ -27,13 +27,16 @@ final readonly class RunChecksUseCase
     /**
      * Each failure is reported before the next check starts, which may hang until the process is killed.
      *
+     * @param \Closure(string): void $onStart gets the name before the check starts
+     *
      * @return iterable<CheckOutcome>
      */
-    public function execute(): iterable
+    public function execute(\Closure $onStart): iterable
     {
         $usedNames = [];
         foreach (\array_keys($this->serviceProvider->getProvidedServices()) as $id) {
             $name = $id;
+            $onStart($id);
 
             try {
                 $check = $this->serviceProvider->get($id);

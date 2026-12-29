@@ -17,17 +17,29 @@ complain() {
 }
 
 run_application() {
-    local directory="$1" exit_code
+    local directory="$1" log exit_code
+
+    # A full disk must not stop the checks.
+    log="$(mktemp 2>/dev/null)" || log=''
 
     (
         cd -- "$directory" || exit 1
-        exec timeout --kill-after=10 "$time_limit" "$php" bin/console monitoring:check --no-interaction --quiet
-    ) </dev/null 9<&-
+        exec timeout --kill-after=10 "$time_limit" "$php" bin/console monitoring:check --no-interaction
+    ) </dev/null >"${log:-/dev/null}" 2>&1 9<&-
     exit_code=$?
+
+    if [[ -n "$log" ]]; then
+        if ((exit_code != 0)); then
+            cat -- "$log"
+            printf '\n'
+        fi
+        rm -f -- "$log"
+    fi
 
     case "$exit_code" in
         0) return 0 ;;
-        124 | 137) complain "$directory: the checks did not finish in $time_limit s" ;;
+        124) complain "$directory: the checks did not finish in $time_limit s, the last one above hangs" ;;
+        137) complain "$directory: the checks were killed, for memory or because they ignored the limit of $time_limit s" ;;
         *) complain "$directory: the checks ended with the code $exit_code" ;;
     esac
 
