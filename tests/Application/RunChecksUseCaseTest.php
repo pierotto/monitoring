@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use Pierotto\Monitoring\Application\UseCase\RunChecksUseCase;
 use Pierotto\Monitoring\Domain\Check\CheckInterface;
 use Pierotto\Monitoring\Domain\Check\CheckResult;
+use Pierotto\Monitoring\Domain\Maintenance\MaintenanceInterface;
 use Pierotto\Monitoring\Domain\Report\FailureReporterInterface;
 use Pierotto\Monitoring\Domain\Report\SecretMaskerInterface;
 use Symfony\Component\DependencyInjection\ServiceLocator;
@@ -33,6 +34,7 @@ final class RunChecksUseCaseTest extends TestCase
             }]),
             self::createStub(SecretMaskerInterface::class),
             self::createStub(FailureReporterInterface::class),
+            self::createStub(MaintenanceInterface::class),
         );
 
         $outcomes = \iterator_to_array($runChecksUseCase->execute(static fn (string $name) => $steps->append('start ' . $name)));

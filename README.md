@@ -130,6 +130,12 @@ The name must be unique in the application. Do not put personal data in the reas
     /var/www/blog/current
     ```
 
+    A deploy that shows a maintenance page is not an outage. When it marks the maintenance with a file, add the path of the file in the application after ` | `:
+
+    ```
+    /var/www/shop/current | public/maintenance.flag
+    ```
+
 4. Create `/etc/monitoring/monitor-url` with the address for check-ins, without parameters. It is a secret, so let only the user of the cron job read it.
 
     ```
@@ -149,5 +155,7 @@ The name must be unique in the application. Do not put personal data in the reas
 | `MONITORING_PHP` | PHP to run. | `php` |
 
 The time limit has to be longer than all timeouts of one application together. A failure is sent to Sentry right after its check, so a check that hangs does not lose the previous ones.
+
+An application whose maintenance file changed less than 15 minutes ago is skipped, which is neither an error nor printed. An older file means that the deploy failed, so the checks run again. The command gets the path in the variable `MONITORING_MAINTENANCE_FILE` and looks at the file before each check and before it reports a failure, so a deploy that starts during the checks ends them quietly. Only one that starts and also ends within a single check may still be reported. The file must exist from the start of the deploy until the application works again.
 
 The script prints only problems, with the whole output of the application that has them. It reports `error` when any application fails, does not finish in time or does not start. A run that would overlap with the previous one is skipped without a report.

@@ -13,6 +13,7 @@ final readonly class CheckOutcome
         public string $checkName,
         public ?string $failureReason = null,
         public bool $isReported = false,
+        public bool $isSkipped = false,
     ) {
     }
 }

@@ -7,6 +7,7 @@ namespace Pierotto\Monitoring\Application\UseCase;
 use Pierotto\Monitoring\Application\Dto\CheckOutcome;
 use Pierotto\Monitoring\Domain\Check\CheckInterface;
 use Pierotto\Monitoring\Domain\Check\CheckResult;
+use Pierotto\Monitoring\Domain\Maintenance\MaintenanceInterface;
 use Pierotto\Monitoring\Domain\Report\FailureReporterInterface;
 use Pierotto\Monitoring\Domain\Report\SecretMaskerInterface;
 use Symfony\Contracts\Service\ServiceProviderInterface;
@@ -21,11 +22,13 @@ final readonly class RunChecksUseCase
         private ServiceProviderInterface $serviceProvider,
         private SecretMaskerInterface $secretMasker,
         private FailureReporterInterface $failureReporter,
+        private MaintenanceInterface $maintenance,
     ) {
     }
 
     /**
      * Each failure is reported before the next check starts, which may hang until the process is killed.
+     * Maintenance ends the run, whatever fails in it is expected.
      *
      * @param \Closure(string): void $onStart gets the name before the check starts
      *
@@ -38,6 +41,12 @@ final readonly class RunChecksUseCase
             $name = $id;
             $onStart($id);
 
+            if ($this->maintenance->isInProgress()) {
+                yield new CheckOutcome($name, isSkipped: true);
+
+                break;
+            }
+
             try {
                 $check = $this->serviceProvider->get($id);
                 $name = $check->name();
@@ -49,6 +58,13 @@ final readonly class RunChecksUseCase
             }
 
             $usedNames[$name] = true;
+
+            // It may have started during the check and caused the failure.
+            if (null !== $result->failureReason && $this->maintenance->isInProgress()) {
+                yield new CheckOutcome($name, isSkipped: true);
+
+                break;
+            }
 
             yield $this->conclude($name, $result);
         }

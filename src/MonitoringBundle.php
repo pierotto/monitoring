@@ -6,6 +6,7 @@ namespace Pierotto\Monitoring;
 
 use Pierotto\Monitoring\Application\UseCase\RunChecksUseCase;
 use Pierotto\Monitoring\Domain\Check\CheckInterface;
+use Pierotto\Monitoring\Domain\Maintenance\MaintenanceInterface;
 use Pierotto\Monitoring\Domain\Report\FailureReporterInterface;
 use Pierotto\Monitoring\Domain\Report\SecretMaskerInterface;
 use Pierotto\Monitoring\Infrastructure\Check\DatabaseCheck;
@@ -16,6 +17,7 @@ use Pierotto\Monitoring\Infrastructure\Check\QueueLengthCheck;
 use Pierotto\Monitoring\Infrastructure\Check\ResponseTimeLimit;
 use Pierotto\Monitoring\Infrastructure\Command\CheckCommand;
 use Pierotto\Monitoring\Infrastructure\History\ProblemHistory;
+use Pierotto\Monitoring\Infrastructure\Maintenance\MaintenanceFile;
 use Pierotto\Monitoring\Infrastructure\Sentry\SecretMasker;
 use Pierotto\Monitoring\Infrastructure\Sentry\SentryFailureReporter;
 use Pierotto\SymfonyCore\Domain\Clock\ClockInterface;
@@ -50,6 +52,11 @@ final class MonitoringBundle extends AbstractBundle
     private const string CHECK_TAG = 'monitoring.check';
 
     private const string NAME_ATTRIBUTE = 'check_name';
+
+    /**
+     * Set by resources/monitoring.sh.
+     */
+    private const string MAINTENANCE_FILE_VARIABLE = 'MONITORING_MAINTENANCE_FILE';
 
     private const string HTTP_CLIENT = 'monitoring.http_client';
 
@@ -157,10 +164,16 @@ final class MonitoringBundle extends AbstractBundle
             ->alias(SecretMaskerInterface::class, SecretMasker::class)
             ->set(SentryFailureReporter::class)->args([service(HubInterface::class)->nullOnInvalid(), $config['application']])
             ->alias(FailureReporterInterface::class, SentryFailureReporter::class)
+            ->set(MaintenanceFile::class)->args([
+                \sprintf('%%env(default::%s)%%', self::MAINTENANCE_FILE_VARIABLE),
+                service(ClockInterface::class),
+            ])
+            ->alias(MaintenanceInterface::class, MaintenanceFile::class)
             ->set(RunChecksUseCase::class)->args([
                 tagged_locator(self::CHECK_TAG, self::NAME_ATTRIBUTE),
                 service(SecretMaskerInterface::class),
                 service(FailureReporterInterface::class),
+                service(MaintenanceInterface::class),
             ])
             ->set(CheckCommand::class)->args([service(RunChecksUseCase::class)])->tag('console.command');
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Pierotto\Monitoring\Tests;
 
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
@@ -16,6 +17,7 @@ final class CronScriptTest extends TestCase
     private const string FAKE_PHP = <<<'SH'
         #!/bin/sh
         echo "$(basename "$PWD") $*" >> "$LOG_DIR/php"
+        echo "$MONITORING_MAINTENANCE_FILE" >> "$LOG_DIR/maintenance"
         cat > /dev/null
         . ./behaviour
         SH;
@@ -196,14 +198,74 @@ final class CronScriptTest extends TestCase
         self::assertSame(0, $this->runScript()->getExitCode());
     }
 
+    public function testApplicationInMaintenanceIsSkippedQuietly(): void
+    {
+        $this->applications(['first app' => 'exit 1'], ' | public/deploy flag');
+        $this->filesystem->dumpFile($this->directory . '/first app/public/deploy flag', '');
+
+        $process = $this->runScript();
+
+        self::assertSame(0, $process->getExitCode());
+        self::assertSame('', $process->getOutput() . $process->getErrorOutput());
+        self::assertSame('', $this->log('php'));
+        self::assertStringContainsString('status=ok', $this->log('curl-config'));
+    }
+
+    public function testOnlyTheApplicationInMaintenanceIsSkipped(): void
+    {
+        $this->applications(['first' => 'exit 1', 'second' => 'exit 1'], ' | flag');
+        $this->filesystem->dumpFile($this->directory . '/first/flag', '');
+
+        self::assertSame(1, $this->runScript()->getExitCode());
+        self::assertSame("second bin/console monitoring:check --no-interaction\n", $this->log('php'));
+        self::assertStringContainsString('status=error', $this->log('curl-config'));
+    }
+
+    #[TestWith([-901])]
+    #[TestWith([60])]
+    #[TestWith([null])]
+    public function testFileThatIsOldFromTheFutureOrMissingHidesNothing(?int $changed): void
+    {
+        $this->applications(['first' => 'exit 1'], ' | flag');
+        if (null !== $changed) {
+            $this->filesystem->touch($this->directory . '/first/flag', \time() + $changed);
+        }
+
+        self::assertSame(1, $this->runScript()->getExitCode());
+        self::assertSame($this->directory . "/first/flag\n", $this->log('maintenance'));
+        self::assertStringContainsString('status=error', $this->log('curl-config'));
+    }
+
+    #[TestWith(['touch flag; exit 255'])]
+    #[TestWith(['touch flag; sleep 30'])]
+    public function testConsoleBrokenByADeployThatHasJustStartedIsNotAFailure(string $behaviour): void
+    {
+        $this->applications(['first' => $behaviour], ' | flag');
+
+        $process = $this->runScript();
+
+        self::assertSame(0, $process->getExitCode());
+        self::assertSame('', $process->getOutput() . $process->getErrorOutput());
+        self::assertStringContainsString('status=ok', $this->log('curl-config'));
+    }
+
+    public function testVariableOfTheCallerDoesNotReachAnApplicationWithoutAFile(): void
+    {
+        $this->applications(['first' => 'exit 0']);
+
+        self::assertSame(0, $this->runScript(['MONITORING_MAINTENANCE_FILE' => '/tmp'])->getExitCode());
+        self::assertSame("\n", $this->log('maintenance'));
+    }
+
     /**
      * @param array<string, string> $behaviours of the console, by the name of the application
      */
-    private function applications(array $behaviours): void
+    private function applications(array $behaviours, string $suffix = ''): void
     {
         $directories = [];
         foreach ($behaviours as $name => $behaviour) {
-            $directories[] = $directory = $this->directory . '/' . $name;
+            $directory = $this->directory . '/' . $name;
+            $directories[] = $directory . $suffix;
             $this->filesystem->dumpFile($directory . '/behaviour', $behaviour . "\n");
         }
         $this->filesystem->dumpFile($this->directory . '/config/applications', \implode("\n", $directories));
