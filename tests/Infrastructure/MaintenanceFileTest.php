@@ -58,6 +58,7 @@ final class MaintenanceFileTest extends TestCase
     #[TestWith([null])]
     #[TestWith([''])]
     #[TestWith(['/nowhere/maintenance'])]
+    #[TestWith([__DIR__])]
     public function testNoFileIsNoMaintenance(?string $path): void
     {
         self::assertFalse($this->maintenanceFile($path)->isInProgress());

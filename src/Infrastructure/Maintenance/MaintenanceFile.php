@@ -25,11 +25,16 @@ final readonly class MaintenanceFile implements MaintenanceInterface
 
     public function isInProgress(): bool
     {
-        if (null === $this->path || '' === $this->path) {
+        if (null === $this->path) {
             return false;
         }
 
         \clearstatcache(true, $this->path);
+        // A directory changes all the time.
+        if (!\is_file($this->path)) {
+            return false;
+        }
+
         $changedAt = @\filemtime($this->path);
         if (false === $changedAt) {
             return false;

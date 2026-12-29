@@ -156,9 +156,11 @@ final class CheckCommandTest extends TestCase
     {
         \touch($this->maintenanceFile());
 
-        $tester = $this->runCommand(new TestKernel([], [FailingCheck::class]));
+        $tester = $this->runCommand(new TestKernel([], [PassingCheck::class, FailingCheck::class]));
 
         self::assertSame(0, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertStringContainsString('PassingCheck ... SKIPPED', $tester->getDisplay());
+        self::assertStringNotContainsString('FailingCheck', $tester->getDisplay());
         self::assertSame([], $this->events());
     }
 

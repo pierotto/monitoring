@@ -198,10 +198,13 @@ final class CronScriptTest extends TestCase
         self::assertSame(0, $this->runScript()->getExitCode());
     }
 
-    public function testApplicationInMaintenanceIsSkippedQuietly(): void
+    #[TestWith([0])]
+    #[TestWith([-890])]
+    public function testApplicationInMaintenanceIsSkippedQuietly(int $changed): void
     {
         $this->applications(['first app' => 'exit 1'], ' | public/deploy flag');
-        $this->filesystem->dumpFile($this->directory . '/first app/public/deploy flag', '');
+        $this->filesystem->mkdir($this->directory . '/first app/public');
+        $this->filesystem->touch($this->directory . '/first app/public/deploy flag', \time() + $changed);
 
         $process = $this->runScript();
 
@@ -234,6 +237,14 @@ final class CronScriptTest extends TestCase
         self::assertSame(1, $this->runScript()->getExitCode());
         self::assertSame($this->directory . "/first/flag\n", $this->log('maintenance'));
         self::assertStringContainsString('status=error', $this->log('curl-config'));
+    }
+
+    public function testDirectoryIsNotAMaintenanceFile(): void
+    {
+        $this->applications(['first' => 'exit 1'], ' | cache');
+        $this->filesystem->mkdir($this->directory . '/first/cache');
+
+        self::assertSame(1, $this->runScript()->getExitCode());
     }
 
     #[TestWith(['touch flag; exit 255'])]

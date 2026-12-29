@@ -10,7 +10,7 @@ Public Symfony bundle with health checks reported to Sentry. Behaviour is descri
 - Reasons leave the package only through `SecretMaskerInterface`. `RequestDataMasker` of symfony-core decides which names are secret, `SecretMasker` adds only the endings that are written together. Never send an exception itself to Sentry, it carries messages and arguments nobody masked.
 - State between runs goes through `ProblemHistory`. When it cannot be kept, the problem is a failure at once.
 - `symfony/messenger` is optional, only `MessageCounter` uses it. A test that needs it has `#[Group('messenger')]`, CI runs the others without the package.
-- `MaintenanceFile` and `resources/monitoring.sh` decide about maintenance in the same way, change them together. A file that is old, from the future or unreadable never silences the checks.
+- `MaintenanceFile` and `resources/monitoring.sh` decide about maintenance in the same way, change them together. A file that is old, from the future or of an unknown age never silences the checks.
 - `resources/monitoring.sh` never prints the address of the monitor or passes it as an argument.
 - The configuration in `README.md` is loaded by `ConfigurationTest`.
 - Clock, text and numbers come from `symfony-core`, do not write them again.

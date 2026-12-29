@@ -19,11 +19,11 @@ complain() {
     printf '%s\n' "$*" >&2
 }
 
-# A file that cannot be read or is from the future must not silence the checks.
+# A file from the future or of an unknown age must not silence the checks, nor a directory, which changes all the time.
 is_in_maintenance() {
     local file="$1" changed_at now age
 
-    [[ -n "$file" ]] || return 1
+    [[ -f "$file" ]] || return 1
     changed_at="$(stat --dereference --format=%Y -- "$file" 2>/dev/null)" || return 1
     printf -v now '%(%s)T' -1
     age=$((now - changed_at))
