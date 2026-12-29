@@ -1,0 +1,206 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Pierotto\Monitoring\Tests;
+
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\TestCase;
+use Pierotto\Monitoring\Tests\Double\FailingCheck;
+use Pierotto\Monitoring\Tests\Double\PassingCheck;
+use Pierotto\Monitoring\Tests\Double\RecordingTransport;
+use Pierotto\Monitoring\Tests\Double\SameNameCheck;
+use Pierotto\Monitoring\Tests\Double\ThrowingBeforeSend;
+use Pierotto\Monitoring\Tests\Double\ThrowingCheck;
+use Pierotto\Monitoring\Tests\Double\UncreatableCheck;
+use Sentry\Event;
+use Symfony\Bundle\FrameworkBundle\Console\Application;
+use Symfony\Component\Console\Output\OutputInterface;
+use Symfony\Component\Console\Tester\ApplicationTester;
+use Symfony\Component\DependencyInjection\Exception\ServiceNotFoundException;
+
+final class CheckCommandTest extends TestCase
+{
+    private ?TestKernel $testKernel = null;
+
+    /** @var callable|null */
+    private mixed $errorHandler;
+
+    /** @var callable|null */
+    private mixed $exceptionHandler;
+
+    protected function setUp(): void
+    {
+        $this->errorHandler = \get_error_handler();
+        $this->exceptionHandler = \get_exception_handler();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->testKernel?->shutdown();
+        while (\get_exception_handler() !== $this->exceptionHandler) {
+            \restore_exception_handler();
+        }
+        while (\get_error_handler() !== $this->errorHandler) {
+            \restore_error_handler();
+        }
+        unset($_ENV['PAGE_URL'], $_ENV['PAGE_TIMEOUT']);
+    }
+
+    public function testPassingChecks(): void
+    {
+        $tester = $this->runCommand(new TestKernel(['database' => ['default' => null]], [PassingCheck::class]));
+
+        self::assertSame(0, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertStringContainsString('database.default', $tester->getDisplay());
+        self::assertStringContainsString('passing', $tester->getDisplay());
+        self::assertSame([], $this->events());
+    }
+
+    public function testEachFailureIsReportedAndDoesNotStopTheOthers(): void
+    {
+        $tester = $this->runCommand(new TestKernel(
+            ['database' => ['broken' => null]],
+            [UncreatableCheck::class, ThrowingCheck::class, FailingCheck::class, PassingCheck::class],
+        ));
+
+        self::assertSame(1, $tester->getStatusCode());
+        self::assertStringContainsString('passing', $tester->getDisplay());
+        self::assertEqualsCanonicalizing(
+            [['monitoring', 'database.broken'], ['monitoring', UncreatableCheck::class], ['monitoring', 'throwing'], ['monitoring', 'failing']],
+            \array_map(static fn (Event $event): array => $event->getFingerprint(), $this->events()),
+        );
+        self::assertSame(4, $this->transport()->flushedEvents);
+        self::assertStringContainsString(
+            'failing: The average is 12 s, the limit is 10 s.',
+            \implode("\n", \array_map(static fn (Event $event): string => (string) $event->getMessage(), $this->events())),
+        );
+        foreach (['amqp-secret', 'db-secret'] as $secret) {
+            self::assertStringNotContainsString($secret, $tester->getDisplay());
+            self::assertStringNotContainsString($secret, \serialize($this->events()));
+        }
+    }
+
+    public function testValuesFromTheEnvironment(): void
+    {
+        $_ENV['PAGE_URL'] = 'http://127.0.0.1:1/?token=page-secret';
+        $_ENV['PAGE_TIMEOUT'] = '0.5';
+
+        $display = $this->runCommand(new TestKernel(['http' => ['page' => [
+            'url' => '%env(PAGE_URL)%',
+            'timeout' => '%env(float:PAGE_TIMEOUT)%',
+        ]]]))->getDisplay();
+
+        self::assertStringContainsString('http.page: No complete answer within 0.5 s', $display);
+        self::assertStringNotContainsString('page-secret', $display);
+    }
+
+    public function testNameUsedTwiceIsAFailure(): void
+    {
+        $tester = $this->runCommand(new TestKernel([], [PassingCheck::class, SameNameCheck::class]));
+
+        self::assertSame(1, $tester->getStatusCode());
+        self::assertStringContainsString('Another check has the same name', $tester->getDisplay());
+    }
+
+    public function testNothingConfiguredIsAFailure(): void
+    {
+        self::assertSame(1, $this->runCommand(new TestKernel())->getStatusCode());
+    }
+
+    public function testQuietPrintsOnlyFailures(): void
+    {
+        $tester = $this->runCommand(new TestKernel([], [FailingCheck::class, PassingCheck::class]), OutputInterface::VERBOSITY_QUIET);
+
+        self::assertStringContainsString('failing', $tester->getDisplay());
+        self::assertStringNotContainsString('passing', $tester->getDisplay());
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>|null}>
+     */
+    public static function unusableSentry(): iterable
+    {
+        yield 'bundle not registered' => [null];
+        yield 'no DSN' => [['dsn' => null]];
+        yield 'nobody answers' => [['dsn' => 'http://key@127.0.0.1:1/1']];
+        yield 'callback of the application throws' => [['dsn' => 'http://key@127.0.0.1:1/1', 'options' => ['before_send' => ThrowingBeforeSend::class]]];
+    }
+
+    /**
+     * @param array<string, mixed>|null $sentry
+     */
+    #[DataProvider('unusableSentry')]
+    public function testFailureIsSeenWithoutSentry(?array $sentry): void
+    {
+        $tester = $this->runCommand(new TestKernel([], [FailingCheck::class], $sentry));
+
+        self::assertSame(1, $tester->getStatusCode());
+        self::assertStringContainsString('The average is 12 s', $tester->getDisplay());
+        self::assertStringContainsString('Not sent to Sentry: 1', $tester->getDisplay());
+    }
+
+    #[Group('messenger')]
+    public function testQueues(): void
+    {
+        $tester = $this->runCommand(new TestKernel(
+            ['queues' => ['failure_transports' => ['failed'], 'transports' => ['async' => ['max_messages' => 10, 'for_minutes' => 5]]]],
+            transports: ['failed' => 'doctrine://default?queue_name=failed', 'async' => 'doctrine://default'],
+        ));
+
+        self::assertSame(0, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertStringContainsString('failure_transport.failed', $tester->getDisplay());
+        self::assertStringContainsString('queue.async', $tester->getDisplay());
+    }
+
+    #[Group('messenger')]
+    public function testTransportThatCannotCountIsAFailure(): void
+    {
+        $tester = $this->runCommand(new TestKernel(
+            ['queues' => ['failure_transports' => ['failed']]],
+            [PassingCheck::class],
+            transports: ['failed' => 'sync://'],
+        ));
+
+        self::assertSame(1, $tester->getStatusCode());
+        self::assertStringContainsString('The transport "failed" cannot be checked', $tester->getDisplay());
+        self::assertStringContainsString('passing', $tester->getDisplay());
+    }
+
+    public function testUnknownTransportDoesNotCompile(): void
+    {
+        $this->expectException(ServiceNotFoundException::class);
+        $this->expectExceptionMessage('messenger.transport.failed');
+
+        $this->runCommand(new TestKernel(['queues' => ['failure_transports' => ['failed']]]));
+    }
+
+    private function runCommand(TestKernel $testKernel, int $verbosity = OutputInterface::VERBOSITY_NORMAL): ApplicationTester
+    {
+        $this->testKernel = $testKernel;
+        $application = new Application($testKernel);
+        $application->setAutoExit(false);
+        $application->setCatchExceptions(false);
+        $tester = new ApplicationTester($application);
+        $tester->run(['command' => 'monitoring:check'], ['verbosity' => $verbosity]);
+
+        return $tester;
+    }
+
+    private function transport(): RecordingTransport
+    {
+        $transport = $this->testKernel?->getContainer()->get(RecordingTransport::class);
+        self::assertInstanceOf(RecordingTransport::class, $transport);
+
+        return $transport;
+    }
+
+    /**
+     * @return list<Event>
+     */
+    private function events(): array
+    {
+        return $this->transport()->events;
+    }
+}
