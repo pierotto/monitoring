@@ -91,6 +91,7 @@ final class CheckCommandTest extends TestCase
     {
         yield 'one application' => ['first', ['monitoring', 'first', 'failing'], '[first] failing: The', 'first'];
         yield 'another one' => ['second', ['monitoring', 'second', 'failing'], '[second] failing: The', 'second'];
+        yield 'broken encoding' => ["caf\xE9", ['monitoring', 'caf?', 'failing'], '[caf?] failing: The', 'caf?'];
         yield 'empty' => ['', ['monitoring', 'failing'], 'failing: The', null];
         yield 'blank' => [' ', ['monitoring', 'failing'], 'failing: The', null];
     }

@@ -59,7 +59,7 @@ Configure only what the application has. Values may come from environment variab
 
 - **The cache pool must last between two runs of the command**, so not APCu or an array, and the runs must be less than a day apart. Clearing it only starts the counting again. When it does not work, a slow response or a long queue is a failure at once.
 - A transport has to implement `MessageCountAwareInterface`, as those for AMQP, Doctrine and Redis do. Any other one is a failure.
-- Only messages that wait for a worker are counted, not those delayed for a retry.
+- Only messages that wait for a worker are counted, not the delayed ones, for example for a retry.
 - Counting an AMQP queue that does not exist creates it, even with `auto_setup: false`, so a missing queue passes as an empty one.
 - How long to wait for a database or a queue that does not answer is set in their own connection, for example `connect_timeout` in the DSN of AMQP.
 
@@ -73,7 +73,7 @@ It ends with `0` when all checks pass, otherwise with `1`, whether Sentry works 
 
 An exception in one check is its failure and the others still run. Each check has one issue in Sentry, grouped by its name such as `http.homepage`. **A renamed check starts a new issue.** A check whose dependency cannot be created is reported under its class.
 
-Applications that report to the same Sentry project would share these issues, and a failure of the second one would raise no alert. Give each of them its own `application`: it becomes a part of the grouping, of the title and the tag `monitoring.application`. An empty value is the same as none. **Setting or changing it starts new issues too.**
+Applications that report to the same Sentry project would share these issues, and a failure of the second one would raise no alert. Give each of them its own `application`: it becomes a part of the grouping, of the title and the tag `monitoring.application`. An empty value is the same as none; for a variable that may be missing use `%env(default::APP_NAME)%`, otherwise the command does not start. **Setting or changing it starts new issues too.**
 
 Passwords and tokens in URLs, DSNs and `name=value` pairs are hidden before a failure is printed or sent. Names are recognized by `RequestDataMasker` of symfony-core, `symfony_core.sentry.hidden_fields` adds yours.
 

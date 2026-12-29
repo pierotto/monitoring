@@ -60,7 +60,7 @@ final class MonitoringBundle extends AbstractBundle
         $definition->rootNode()
             ->children()
                 ->stringNode('application')
-                    ->info('Tells apart applications that report to the same Sentry project. Null or an empty text when there is only one.')
+                    ->info('Tells apart applications that report to the same Sentry project. Leave it out or empty when there is only one.')
                     ->example('%env(APP_NAME)%')
                     ->defaultNull()
                 ->end()

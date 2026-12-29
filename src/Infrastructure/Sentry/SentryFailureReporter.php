@@ -31,7 +31,7 @@ final readonly class SentryFailureReporter implements FailureReporterInterface
             return false;
         }
 
-        $application = Strings::trimToNull($this->application);
+        $application = null === $this->application ? null : Strings::trimToNull(\mb_scrub($this->application, 'UTF-8'));
         $event = Event::createEvent();
         $event->setLevel(Severity::error());
         $event->setMessage(\sprintf('%s%s: %s', null === $application ? '' : \sprintf('[%s] ', $application), $checkName, $reason));
