@@ -33,6 +33,12 @@ final class CheckCommand extends Command
         $onStart = static fn (string $name) => $output->write(OutputFormatter::escape($name) . ' ... ');
         foreach ($this->runChecksUseCase->execute($onStart) as $outcome) {
             ++$total;
+            if ($outcome->isSkipped) {
+                $output->writeln('<comment>SKIPPED</comment> with the rest, maintenance is in progress');
+
+                continue;
+            }
+
             if (null === $outcome->failureReason) {
                 $output->writeln('<info>OK</info>');
 

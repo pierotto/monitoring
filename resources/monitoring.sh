@@ -9,6 +9,9 @@ config_dir="${MONITORING_CONFIG_DIR:-/etc/monitoring}"
 time_limit="${MONITORING_TIME_LIMIT:-60}"
 php="${MONITORING_PHP:-php}"
 
+# An older file was left behind by a deploy that failed. The same number is in MaintenanceFile.php.
+maintenance_limit=900
+
 applications_file="$config_dir/applications"
 monitor_url_file="$config_dir/monitor-url"
 
@@ -16,8 +19,24 @@ complain() {
     printf '%s\n' "$*" >&2
 }
 
+# A file from the future or of an unknown age must not silence the checks, nor a directory, which changes all the time.
+is_in_maintenance() {
+    local file="$1" changed_at now age
+
+    [[ -f "$file" ]] || return 1
+    changed_at="$(stat --dereference --format=%Y -- "$file" 2>/dev/null)" || return 1
+    printf -v now '%(%s)T' -1
+    age=$((now - changed_at))
+
+    ((age >= 0 && age < maintenance_limit))
+}
+
 run_application() {
-    local directory="$1" log exit_code
+    local directory="$1" maintenance_file="$2" log exit_code
+
+    if is_in_maintenance "$maintenance_file"; then
+        return 0
+    fi
 
     if log="$(mktemp)"; then
         exec 8>"$log"
@@ -28,10 +47,16 @@ run_application() {
 
     (
         cd -- "$directory" || exit 1
+        export MONITORING_MAINTENANCE_FILE="$maintenance_file"
         exec timeout --kill-after=10 "$time_limit" "$php" bin/console monitoring:check --no-interaction
     ) </dev/null >&8 2>&1 8>&- 9<&-
     exit_code=$?
     exec 8>&-
+
+    # A deploy may have started meanwhile and broken the console itself.
+    if ((exit_code != 0)) && is_in_maintenance "$maintenance_file"; then
+        exit_code=0
+    fi
 
     if [[ -n "$log" ]]; then
         if ((exit_code != 0)); then
@@ -52,7 +77,7 @@ run_application() {
 }
 
 run_all() {
-    local line status=0 count=0
+    local line directory maintenance_file status=0 count=0
     local -a lines=()
 
     mapfile -t lines <"$applications_file" || return 1
@@ -64,7 +89,13 @@ run_all() {
         fi
 
         count=$((count + 1))
-        run_application "$line" || status=1
+        directory="$line"
+        maintenance_file=''
+        if [[ "$line" =~ ^(.*[^[:space:]])[[:space:]]+\|[[:space:]]+(.*[^[:space:]])[[:space:]]*$ ]]; then
+            directory="${BASH_REMATCH[1]}"
+            maintenance_file="$directory/${BASH_REMATCH[2]}"
+        fi
+        run_application "$directory" "$maintenance_file" || status=1
     done
 
     if ((count == 0)); then

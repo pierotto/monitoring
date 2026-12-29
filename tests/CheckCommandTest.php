@@ -7,6 +7,7 @@ namespace Pierotto\Monitoring\Tests;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use Pierotto\Monitoring\Tests\Double\DeployStartsCheck;
 use Pierotto\Monitoring\Tests\Double\FailingCheck;
 use Pierotto\Monitoring\Tests\Double\PassingCheck;
 use Pierotto\Monitoring\Tests\Double\PreviousFailureIsSentCheck;
@@ -20,10 +21,13 @@ use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Tester\ApplicationTester;
 use Symfony\Component\DependencyInjection\Exception\ServiceNotFoundException;
+use Symfony\Component\Filesystem\Filesystem;
 
 final class CheckCommandTest extends TestCase
 {
     private ?TestKernel $testKernel = null;
+
+    private ?string $maintenanceFile = null;
 
     /** @var callable|null */
     private mixed $errorHandler;
@@ -47,6 +51,10 @@ final class CheckCommandTest extends TestCase
             \restore_error_handler();
         }
         unset($_ENV['PAGE_URL'], $_ENV['PAGE_TIMEOUT'], $_ENV['SHOP_NAME']);
+        if (null !== $this->maintenanceFile) {
+            new Filesystem()->remove($this->maintenanceFile);
+            \putenv('MONITORING_MAINTENANCE_FILE');
+        }
     }
 
     public function testPassingChecks(): void
@@ -144,6 +152,50 @@ final class CheckCommandTest extends TestCase
         self::assertSame(PassingCheck::class . " ... OK\n", $display);
     }
 
+    public function testMaintenanceSkipsAllChecks(): void
+    {
+        \touch($this->maintenanceFile());
+
+        $tester = $this->runCommand(new TestKernel([], [PassingCheck::class, FailingCheck::class]));
+
+        self::assertSame(0, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertStringContainsString('PassingCheck ... SKIPPED', $tester->getDisplay());
+        self::assertStringNotContainsString('FailingCheck', $tester->getDisplay());
+        self::assertSame([], $this->events());
+    }
+
+    public function testFailureCausedByADeployThatStartedDuringTheCheckIsNotReported(): void
+    {
+        $this->maintenanceFile();
+
+        $tester = $this->runCommand(new TestKernel([], [DeployStartsCheck::class, FailingCheck::class]));
+
+        self::assertSame(0, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertSame([], $this->events());
+        self::assertStringNotContainsString('FailingCheck', $tester->getDisplay());
+    }
+
+    public function testFailureBeforeTheDeployStaysReported(): void
+    {
+        $this->maintenanceFile();
+
+        $tester = $this->runCommand(new TestKernel([], [FailingCheck::class, DeployStartsCheck::class]));
+
+        self::assertSame(1, $tester->getStatusCode());
+        self::assertCount(1, $this->events());
+        self::assertSame(1, $this->transport()->flushedEvents);
+    }
+
+    public function testFileOfAFailedDeployHidesNothing(): void
+    {
+        \touch($this->maintenanceFile(), \time() - 901);
+
+        $tester = $this->runCommand(new TestKernel([], [FailingCheck::class]));
+
+        self::assertSame(1, $tester->getStatusCode());
+        self::assertCount(1, $this->events());
+    }
+
     public function testNameUsedTwiceIsAFailure(): void
     {
         $tester = $this->runCommand(new TestKernel([], [PassingCheck::class, SameNameCheck::class]));
@@ -222,6 +274,14 @@ final class CheckCommandTest extends TestCase
         $this->expectExceptionMessage('messenger.transport.failed');
 
         $this->runCommand(new TestKernel(['queues' => ['failure_transports' => ['failed']]]));
+    }
+
+    private function maintenanceFile(): string
+    {
+        $this->maintenanceFile = \sys_get_temp_dir() . '/monitoring-maintenance-' . \bin2hex(\random_bytes(6));
+        \putenv('MONITORING_MAINTENANCE_FILE=' . $this->maintenanceFile);
+
+        return $this->maintenanceFile;
     }
 
     private function runCommand(TestKernel $testKernel, int $verbosity = OutputInterface::VERBOSITY_NORMAL): ApplicationTester
